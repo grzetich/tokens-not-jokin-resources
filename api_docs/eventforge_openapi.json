@@ -1,0 +1,1226 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "EventForge API",
+    "version": "2.0.0",
+    "description": "API for managing events, ticket tiers, attendee registration, webhooks, and analytics"
+  },
+  "servers": [
+    {
+      "url": "https://api.eventforge.example.com/v2"
+    }
+  ],
+  "paths": {
+    "/events": {
+      "post": {
+        "summary": "Create a new event",
+        "operationId": "createEvent",
+        "description": "Creates a new event in draft status. Use the Idempotency-Key header to prevent duplicate creation.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique request identifier to prevent duplicate event creation"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "category", "venue", "starts_at", "ends_at", "timezone"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Event name"
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "Event description, supports Markdown formatting"
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": ["conference", "workshop", "meetup", "concert", "sports"],
+                    "description": "Event category"
+                  },
+                  "venue": {
+                    "type": "object",
+                    "required": ["address", "capacity"],
+                    "description": "Venue information with nested address",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Venue name"
+                      },
+                      "address": {
+                        "type": "object",
+                        "required": ["city", "country"],
+                        "description": "Venue address",
+                        "properties": {
+                          "street": {
+                            "type": "string",
+                            "description": "Street address"
+                          },
+                          "city": {
+                            "type": "string",
+                            "description": "City name"
+                          },
+                          "state": {
+                            "type": "string",
+                            "description": "State or province"
+                          },
+                          "country": {
+                            "type": "string",
+                            "description": "ISO 3166-1 alpha-2 country code"
+                          },
+                          "postal_code": {
+                            "type": "string",
+                            "description": "Postal or ZIP code"
+                          }
+                        }
+                      },
+                      "capacity": {
+                        "type": "integer",
+                        "description": "Maximum number of attendees"
+                      }
+                    }
+                  },
+                  "starts_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Event start date and time in ISO 8601 format"
+                  },
+                  "ends_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Event end date and time in ISO 8601 format"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "description": "IANA timezone identifier (e.g., America/New_York)"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "description": "Array of tag strings, maximum 10"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Arbitrary key-value pairs for custom metadata"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Event created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "description": "Unique event identifier"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Event name"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["draft"],
+                      "description": "Event status, always 'draft' for new events"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Creation timestamp"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "409": {
+            "description": "Conflict - Idempotency key already used with a different request body"
+          },
+          "422": {
+            "description": "Validation failed - missing required fields or invalid category"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/{event_id}/ticket-tiers": {
+      "post": {
+        "summary": "Add ticket tiers to an event",
+        "operationId": "addTicketTiers",
+        "description": "Add one or more ticket tiers to a draft event. Each tier can include pricing rules and custom registration fields.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["tiers"],
+                "properties": {
+                  "tiers": {
+                    "type": "array",
+                    "description": "Array of ticket tier objects",
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "price_cents", "currency", "quantity"],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Tier name (e.g., 'Early Bird', 'VIP')"
+                        },
+                        "price_cents": {
+                          "type": "integer",
+                          "description": "Price in cents (use 0 for free tiers)"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 currency code (e.g., USD, EUR)"
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "description": "Number of available tickets for this tier"
+                        },
+                        "sale_starts": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "When this tier goes on sale (ISO 8601)"
+                        },
+                        "sale_ends": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "When this tier stops selling (ISO 8601)"
+                        },
+                        "pricing_rules": {
+                          "type": "array",
+                          "description": "Array of pricing rule objects for discounts",
+                          "items": {
+                            "type": "object",
+                            "required": ["type"],
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": ["early_bird", "group", "promo_code"],
+                                "description": "Type of pricing rule"
+                              },
+                              "discount_percent": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 99,
+                                "description": "Discount percentage (required for early_bird and group types)"
+                              },
+                              "min_quantity": {
+                                "type": "integer",
+                                "description": "Minimum number of tickets for group discount (required for group type)"
+                              },
+                              "code": {
+                                "type": "string",
+                                "description": "Promotional code string (required for promo_code type)"
+                              },
+                              "max_uses": {
+                                "type": "integer",
+                                "description": "Maximum number of times the promo code can be redeemed"
+                              }
+                            }
+                          }
+                        },
+                        "custom_fields": {
+                          "type": "array",
+                          "description": "Array of custom registration field definitions",
+                          "items": {
+                            "type": "object",
+                            "required": ["label", "type"],
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "description": "Field label shown to the ticket buyer"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": ["text", "email", "phone", "select", "checkbox"],
+                                "description": "Type of form field"
+                              },
+                              "required": {
+                                "type": "boolean",
+                                "default": false,
+                                "description": "Whether the field is required for registration"
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Array of option strings (required when type is 'select')"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ticket tiers created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tier_id": {
+                        "type": "string",
+                        "description": "Unique tier identifier"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Tier name"
+                      },
+                      "available": {
+                        "type": "integer",
+                        "description": "Number of available tickets"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - event is not in draft status"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event does not exist"
+          },
+          "422": {
+            "description": "Validation failed - invalid pricing rules or custom field definitions"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/{event_id}/attendees": {
+      "get": {
+        "summary": "List attendees for an event",
+        "operationId": "listAttendees",
+        "description": "Retrieve attendees for an event with cursor-based pagination. Use the cursor from the pagination object to fetch subsequent pages.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Pagination cursor from a previous response's pagination object"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "description": "Number of results per page (1-100, default: 50)"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["registered", "checked_in", "cancelled"]
+            },
+            "description": "Filter attendees by status"
+          },
+          {
+            "name": "tier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter attendees by specific ticket tier"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["registered_at", "name"],
+              "default": "registered_at"
+            },
+            "description": "Sort field"
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["asc", "desc"],
+              "default": "desc"
+            },
+            "description": "Sort order"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attendees retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attendees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "attendee_id": {
+                            "type": "string",
+                            "description": "Unique attendee identifier"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Attendee full name"
+                          },
+                          "email": {
+                            "type": "string",
+                            "format": "email",
+                            "description": "Attendee email address"
+                          },
+                          "tier": {
+                            "type": "object",
+                            "properties": {
+                              "tier_id": {
+                                "type": "string",
+                                "description": "Ticket tier identifier"
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "Ticket tier name"
+                              }
+                            }
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["registered", "checked_in", "cancelled"],
+                            "description": "Current attendee status"
+                          },
+                          "registered_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Registration timestamp"
+                          },
+                          "custom_field_values": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "Map of custom field labels to their values"
+                          }
+                        }
+                      }
+                    },
+                    "pagination": {
+                      "type": "object",
+                      "properties": {
+                        "cursor": {
+                          "type": "string",
+                          "description": "Cursor for the next page of results"
+                        },
+                        "has_more": {
+                          "type": "boolean",
+                          "description": "Whether more results are available"
+                        },
+                        "total_count": {
+                          "type": "integer",
+                          "description": "Total number of matching attendees"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event does not exist"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Register an attendee for an event",
+        "operationId": "registerAttendee",
+        "description": "Register a new attendee for an event. Use the Idempotency-Key header to prevent duplicate registrations.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique request identifier to prevent duplicate registrations"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "email", "tier_id"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Attendee's full name"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Attendee's email address"
+                  },
+                  "tier_id": {
+                    "type": "string",
+                    "description": "Ticket tier to register for"
+                  },
+                  "promo_code": {
+                    "type": "string",
+                    "description": "Discount code, validated against tier pricing rules"
+                  },
+                  "custom_fields": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Map of custom field labels to values, must match tier's custom field definitions"
+                  },
+                  "notification_preferences": {
+                    "type": "object",
+                    "properties": {
+                      "email_updates": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "Whether to send email notifications"
+                      },
+                      "sms_updates": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether to send SMS notifications"
+                      },
+                      "phone": {
+                        "type": "string",
+                        "description": "Phone number, required if sms_updates is true"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Attendee registered successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attendee_id": {
+                      "type": "string",
+                      "description": "Unique attendee identifier"
+                    },
+                    "ticket_number": {
+                      "type": "string",
+                      "description": "Generated ticket number"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "description": "Name of the ticket tier"
+                    },
+                    "amount_charged_cents": {
+                      "type": "integer",
+                      "description": "Amount charged in cents (after any discounts)"
+                    },
+                    "confirmation_url": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "URL for the ticket confirmation page"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event or tier does not exist"
+          },
+          "409": {
+            "description": "Conflict - idempotency conflict or email already registered for this tier"
+          },
+          "422": {
+            "description": "Validation failed - custom fields don't match tier requirements, or phone missing when sms_updates is true"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/webhooks": {
+      "post": {
+        "summary": "Configure a webhook endpoint",
+        "operationId": "configureWebhook",
+        "description": "Set up a webhook endpoint to receive event notifications. The secret is only returned in the creation response.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url", "events"],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "HTTPS endpoint URL for receiving webhooks"
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["event.published", "attendee.registered", "attendee.checked_in", "ticket.refunded"]
+                    },
+                    "description": "Array of event types to subscribe to"
+                  },
+                  "secret": {
+                    "type": "string",
+                    "description": "Shared secret for HMAC-SHA256 signature verification. Auto-generated if omitted."
+                  },
+                  "active": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether the webhook is active"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Webhook configured successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "webhook_id": {
+                      "type": "string",
+                      "description": "Unique webhook identifier"
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "Webhook endpoint URL"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Subscribed event types"
+                    },
+                    "secret": {
+                      "type": "string",
+                      "description": "Webhook secret (only returned once at creation time)"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Creation timestamp"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "422": {
+            "description": "Validation failed - URL must be HTTPS, or invalid event types"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/{event_id}/analytics": {
+      "get": {
+        "summary": "Get event analytics",
+        "operationId": "getEventAnalytics",
+        "description": "Retrieve analytics data for an event with time-series data points and summary statistics.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["registrations", "revenue", "check_ins", "page_views"]
+            },
+            "description": "The analytics metric to retrieve"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["hourly", "daily", "weekly"],
+              "default": "daily"
+            },
+            "description": "Aggregation period for data points"
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Start of date range filter (YYYY-MM-DD)"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "End of date range filter (YYYY-MM-DD)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analytics data retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "metric": {
+                      "type": "string",
+                      "description": "The requested metric name"
+                    },
+                    "period": {
+                      "type": "string",
+                      "description": "The aggregation period"
+                    },
+                    "data_points": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "timestamp": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Data point timestamp"
+                          },
+                          "value": {
+                            "type": "number",
+                            "description": "Metric value for this period"
+                          }
+                        }
+                      }
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number",
+                          "description": "Total across all data points"
+                        },
+                        "average": {
+                          "type": "number",
+                          "description": "Average value per period"
+                        },
+                        "peak": {
+                          "type": "number",
+                          "description": "Highest single-period value"
+                        },
+                        "peak_timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "When the peak occurred"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event does not exist"
+          },
+          "422": {
+            "description": "Validation failed - invalid metric or date range"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/{event_id}/status": {
+      "patch": {
+        "summary": "Update event status",
+        "operationId": "updateEventStatus",
+        "description": "Change an event's status. Valid transitions: draft → published (requires at least one ticket tier), draft → cancelled, published → cancelled (triggers refunds for all attendees).",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": ["published", "cancelled"],
+                    "description": "Target status. Valid transitions: draft→published, draft→cancelled, published→cancelled"
+                  },
+                  "cancellation_reason": {
+                    "type": "string",
+                    "description": "Reason for cancellation (required when status is 'cancelled')"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Status updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "description": "Event identifier"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "New event status"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Update timestamp"
+                    },
+                    "transition_details": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "description": "Previous status"
+                        },
+                        "to": {
+                          "type": "string",
+                          "description": "New status"
+                        },
+                        "ticket_tiers_count": {
+                          "type": "integer",
+                          "description": "Number of ticket tiers (for publish transitions)"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - invalid status transition (e.g., published → draft)"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event does not exist"
+          },
+          "422": {
+            "description": "Validation failed - cancellation reason required when cancelling, or no ticket tiers exist for publishing"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/{event_id}/attendees/{attendee_id}/transfer": {
+      "post": {
+        "summary": "Transfer a ticket to a new attendee",
+        "operationId": "transferTicket",
+        "description": "Transfer a ticket from the current holder to a new attendee. The original attendee can optionally be notified.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          },
+          {
+            "name": "attendee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Current ticket holder's attendee identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["new_attendee"],
+                "properties": {
+                  "new_attendee": {
+                    "type": "object",
+                    "required": ["name", "email"],
+                    "description": "New attendee information",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "New attendee's full name"
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email",
+                        "description": "New attendee's email address"
+                      },
+                      "notification_preferences": {
+                        "type": "object",
+                        "properties": {
+                          "email_updates": {
+                            "type": "boolean",
+                            "default": true,
+                            "description": "Whether to send email notifications to new attendee"
+                          },
+                          "sms_updates": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "Whether to send SMS notifications to new attendee"
+                          },
+                          "phone": {
+                            "type": "string",
+                            "description": "Phone number, required if sms_updates is true"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "notify_original": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether to email the original attendee about the transfer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ticket transferred successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "new_attendee_id": {
+                      "type": "string",
+                      "description": "New attendee's identifier"
+                    },
+                    "new_ticket_number": {
+                      "type": "string",
+                      "description": "New ticket number assigned"
+                    },
+                    "original_attendee_notified": {
+                      "type": "boolean",
+                      "description": "Whether the original attendee was notified"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - event is cancelled or ticket has already been used (checked in)"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event or attendee does not exist"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/events/{event_id}/attendees/{attendee_id}/refund": {
+      "post": {
+        "summary": "Refund a ticket",
+        "operationId": "refundTicket",
+        "description": "Process a full or partial refund for a registered attendee. The attendee's status will be changed to 'cancelled'.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the event"
+          },
+          {
+            "name": "attendee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Attendee identifier to refund"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["type", "reason"],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["full", "partial"],
+                    "description": "Type of refund"
+                  },
+                  "amount_cents": {
+                    "type": "integer",
+                    "description": "Refund amount in cents (required when type is 'partial')"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["duplicate", "event_change", "customer_request", "other"],
+                    "description": "Reason for the refund"
+                  },
+                  "reason_details": {
+                    "type": "string",
+                    "description": "Free-text explanation (required when reason is 'other')"
+                  },
+                  "notify_attendee": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether to send the attendee a refund notification"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Refund processed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refund_id": {
+                      "type": "string",
+                      "description": "Unique refund identifier"
+                    },
+                    "amount_refunded_cents": {
+                      "type": "integer",
+                      "description": "Amount refunded in cents"
+                    },
+                    "attendee_status": {
+                      "type": "string",
+                      "enum": ["cancelled"],
+                      "description": "Attendee status after refund"
+                    },
+                    "refund_processed_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the refund was processed"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - ticket already refunded or event hasn't been published"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Not found - event or attendee does not exist"
+          },
+          "422": {
+            "description": "Validation failed - partial refund amount exceeds original charge, or reason_details missing when reason is 'other'"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Use your API key as a Bearer token in the Authorization header"
+      }
+    }
+  }
+}

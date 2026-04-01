@@ -1,0 +1,118 @@
+{
+  "api": "EventForge",
+  "version": "2.0",
+  "tasks": [
+    {
+      "task_id": "create_event",
+      "complexity": "medium",
+      "prompt": "Create a tech conference called 'DevCon 2026' in the 'conference' category. The venue is 'Moscone Center' in San Francisco, US with a capacity of 5000. It starts on 2026-09-15T09:00:00Z and ends on 2026-09-17T18:00:00Z, timezone 'America/Los_Angeles'. Include an Idempotency-Key header.",
+      "verification": {
+        "check": "event_exists",
+        "name": "DevCon 2026",
+        "status": "draft"
+      },
+      "cleanup": "delete_event"
+    },
+    {
+      "task_id": "add_ticket_tiers",
+      "complexity": "medium",
+      "prompt": "Add three ticket tiers to the event (use the event_id from the created event). Tiers: 1) 'Early Bird' at 29900 cents USD, quantity 500. 2) 'General Admission' at 49900 cents USD, quantity 2000. 3) 'VIP' at 99900 cents USD, quantity 200.",
+      "verification": {
+        "check": "tiers_exist",
+        "tier_count": 3,
+        "tier_names": ["Early Bird", "General Admission", "VIP"]
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "list_attendees",
+      "complexity": "simple",
+      "prompt": "List attendees for the event (use the event_id from the created event). Filter by status 'registered', limit to 25 results per page, and sort by 'registered_at' in descending order.",
+      "verification": {
+        "check": "returns_paginated_list",
+        "has_pagination": true,
+        "fields": ["attendees", "pagination"]
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "register_attendee",
+      "complexity": "medium",
+      "prompt": "Register an attendee for the event. Name: 'Alex Chen', email: 'alex.chen@example.com', use the VIP tier_id. Apply promo code 'EARLYBIRD20'. Include custom_fields with 'dietary_preference' set to 'vegetarian' and 'company' set to 'Acme Corp'.",
+      "verification": {
+        "check": "attendee_registered",
+        "name": "Alex Chen",
+        "has_ticket_number": true,
+        "has_confirmation_url": true
+      },
+      "cleanup": "delete_attendee"
+    },
+    {
+      "task_id": "configure_webhook",
+      "complexity": "medium",
+      "prompt": "Configure a webhook endpoint at 'https://hooks.example.com/eventforge' that listens for 'attendee.registered' and 'attendee.checked_in' events.",
+      "verification": {
+        "check": "webhook_exists",
+        "url": "https://hooks.example.com/eventforge",
+        "event_count": 2,
+        "has_secret": true
+      },
+      "cleanup": "delete_webhook"
+    },
+    {
+      "task_id": "verify_webhook",
+      "complexity": "complex",
+      "prompt": "Write a function that verifies an EventForge webhook signature. The webhook sends an X-EventForge-Signature header containing an HMAC-SHA256 hex digest. Compute the HMAC using the webhook secret (from the configure_webhook response) over the raw request body, and compare it to the signature header. Return True if valid, False otherwise.",
+      "verification": {
+        "check": "function_correct",
+        "uses_hmac_sha256": true,
+        "compares_signature": true
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "get_event_analytics",
+      "complexity": "simple",
+      "prompt": "Get registration analytics for the event (use the event_id). Set metric to 'registrations', period to 'daily', start_date to '2026-09-01', and end_date to '2026-09-15'.",
+      "verification": {
+        "check": "returns_analytics",
+        "metric": "registrations",
+        "has_data_points": true
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "update_event_status",
+      "complexity": "simple",
+      "prompt": "Publish the event by updating its status from 'draft' to 'published'. Use the event_id from the created event. The event must already have ticket tiers added.",
+      "verification": {
+        "check": "status_updated",
+        "expected_status": "published"
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "transfer_ticket",
+      "complexity": "complex",
+      "prompt": "Transfer the ticket for attendee (use the attendee_id from the registered attendee) to a new person. New attendee name: 'Jordan Rivera', email: 'jordan.rivera@example.com'. Set notify_original to true.",
+      "verification": {
+        "check": "ticket_transferred",
+        "new_attendee_name": "Jordan Rivera",
+        "has_new_ticket_number": true
+      },
+      "cleanup": "delete_attendee"
+    },
+    {
+      "task_id": "refund_ticket",
+      "complexity": "complex",
+      "prompt": "Process a partial refund for an attendee. Use refund type 'partial' with amount_cents of 49950 (half the VIP price). Set reason to 'event_change'. Use the event_id and attendee_id from previous tasks.",
+      "verification": {
+        "check": "refund_processed",
+        "type": "partial",
+        "amount_refunded_cents": 49950,
+        "attendee_status": "cancelled"
+      },
+      "cleanup": null
+    }
+  ]
+}

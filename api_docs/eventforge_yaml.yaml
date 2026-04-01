@@ -1,0 +1,208 @@
+EventForge API v2.0
+
+base_url: https://api.eventforge.example.com/v2
+authentication:
+  api_requests: Bearer token in Authorization header
+  webhooks: HMAC-SHA256 signature in X-EventForge-Signature header
+    computed as: HMAC-SHA256(webhook_secret, raw_request_body)
+
+create_event:
+  POST /events
+  headers:
+    Idempotency-Key (optional): Unique request identifier
+  parameters:
+    name (required): Event name
+    description: Event description (Markdown supported)
+    category (required): conference|workshop|meetup|concert|sports
+    venue (required, object):
+      name: Venue name
+      address (required, object):
+        street: Street address
+        city (required): City
+        state: State/province
+        country (required): ISO 3166-1 alpha-2
+        postal_code: Postal/ZIP code
+      capacity (required, int): Maximum attendees
+    starts_at (required): Event start (ISO 8601)
+    ends_at (required): Event end (ISO 8601)
+    timezone (required): IANA timezone (e.g., America/New_York)
+    tags: Array of strings, max 10
+    metadata: Arbitrary key-value pairs
+  responses:
+    201: Returns event_id, name, status (always "draft"), created_at
+    401: Unauthorized
+    409: Idempotency conflict - duplicate key with different body
+    422: Validation failed
+
+add_ticket_tiers:
+  POST /events/{event_id}/ticket-tiers
+  parameters:
+    event_id (path, required): Event identifier
+    tiers (required, array of objects):
+      name (required): Tier name (e.g., "Early Bird", "VIP")
+      price_cents (required, int): Price in cents (0 for free)
+      currency (required): ISO 4217 (e.g., USD, EUR)
+      quantity (required, int): Available tickets
+      sale_starts: When tier goes on sale (ISO 8601)
+      sale_ends: When tier stops selling (ISO 8601)
+      pricing_rules (array of objects):
+        type (required): early_bird|group|promo_code
+        discount_percent (required for early_bird, group): 1-99
+        min_quantity (required for group): Minimum tickets for group discount
+        code (required for promo_code): Promo code string
+        max_uses (for promo_code): Maximum redemptions
+      custom_fields (array of objects):
+        label (required): Field label shown to buyer
+        type (required): text|email|phone|select|checkbox
+        required: boolean, default false
+        options (required for select): Array of option strings
+  responses:
+    201: Returns array of tier objects with tier_id, name, available
+    400: Event not in draft status
+    401: Unauthorized
+    404: Event not found
+    422: Validation failed - check pricing rules and custom fields
+
+list_attendees:
+  GET /events/{event_id}/attendees
+  parameters:
+    event_id (path, required): Event identifier
+    cursor (query): Pagination cursor from previous response
+    limit (query, int): Results per page (1-100, default: 50)
+    status (query): Filter by registered|checked_in|cancelled
+    tier_id (query): Filter by ticket tier
+    sort (query): registered_at|name (default: registered_at)
+    order (query): asc|desc (default: desc)
+  responses:
+    200: Returns object with:
+      attendees: Array of attendee objects (attendee_id, name, email, tier, status, registered_at, custom_field_values)
+      pagination: { cursor, has_more, total_count }
+    401: Unauthorized
+    404: Event not found
+
+register_attendee:
+  POST /events/{event_id}/attendees
+  headers:
+    Idempotency-Key (recommended): Prevent duplicate registrations
+  parameters:
+    event_id (path, required): Event identifier
+    name (required): Full name
+    email (required): Email address
+    tier_id (required): Ticket tier to register for
+    promo_code: Discount code (validated against tier pricing rules)
+    custom_fields: Object mapping field labels to values
+    notification_preferences (object):
+      email_updates: boolean, default true
+      sms_updates: boolean, default false
+      phone: Required if sms_updates is true
+  responses:
+    201: Returns attendee_id, ticket_number, tier, amount_charged_cents, confirmation_url
+    401: Unauthorized
+    404: Event or tier not found
+    409: Idempotency conflict or email already registered for this tier
+    422: Validation failed - check custom_fields match tier requirements
+
+configure_webhook:
+  POST /webhooks
+  parameters:
+    url (required): HTTPS endpoint URL
+    events (required, array): Events to subscribe to
+      - event.published
+      - attendee.registered
+      - attendee.checked_in
+      - ticket.refunded
+    secret: Shared secret for HMAC-SHA256 signature (auto-generated if omitted)
+    active: boolean, default true
+  responses:
+    201: Returns webhook_id, url, events, secret (only shown once), created_at
+    401: Unauthorized
+    422: URL must be HTTPS, invalid event types
+
+verify_webhook_signature:
+  # Not an API endpoint - client-side verification logic
+  algorithm: HMAC-SHA256
+  inputs:
+    secret: The webhook secret from configure_webhook response
+    payload: Raw request body (do not parse JSON first)
+    received_signature: Value from X-EventForge-Signature header
+  verification: Compare HMAC-SHA256(secret, payload) with received_signature
+  webhook_payload_structure:
+    event_type: One of the subscribed event types
+    event_id: Related event identifier
+    timestamp: ISO 8601 when event occurred
+    data: Object varying by event_type
+      event.published: { event_id, name, starts_at, ticket_tiers_count }
+      attendee.registered: { attendee_id, event_id, name, email, tier_name, ticket_number }
+      attendee.checked_in: { attendee_id, event_id, checked_in_at }
+      ticket.refunded: { attendee_id, event_id, refund_amount_cents, reason }
+
+get_event_analytics:
+  GET /events/{event_id}/analytics
+  parameters:
+    event_id (path, required): Event identifier
+    metric (query, required): registrations|revenue|check_ins|page_views
+    period (query): hourly|daily|weekly (default: daily)
+    start_date (query): Filter start (YYYY-MM-DD)
+    end_date (query): Filter end (YYYY-MM-DD)
+  responses:
+    200: Returns object with:
+      metric: The requested metric name
+      period: The aggregation period
+      data_points: Array of { timestamp, value }
+      summary: { total, average, peak, peak_timestamp }
+    401: Unauthorized
+    404: Event not found
+    422: Invalid metric or date range
+
+update_event_status:
+  PATCH /events/{event_id}/status
+  parameters:
+    event_id (path, required): Event identifier
+    status (required): Target status
+      Valid transitions:
+        draft -> published (requires at least one ticket tier)
+        draft -> cancelled
+        published -> cancelled (triggers refunds for all attendees)
+    cancellation_reason: Required when status is "cancelled"
+  responses:
+    200: Returns event_id, status, updated_at, transition_details
+    400: Invalid status transition
+    401: Unauthorized
+    404: Event not found
+    422: Missing required fields for transition
+
+transfer_ticket:
+  POST /events/{event_id}/attendees/{attendee_id}/transfer
+  parameters:
+    event_id (path, required): Event identifier
+    attendee_id (path, required): Current ticket holder's ID
+    new_attendee (required, object):
+      name (required): New attendee's full name
+      email (required): New attendee's email
+      notification_preferences (object):
+        email_updates: boolean, default true
+        sms_updates: boolean, default false
+        phone: Required if sms_updates is true
+    notify_original: boolean, default true (email original attendee about transfer)
+  responses:
+    200: Returns new_attendee_id, new_ticket_number, original_attendee_notified
+    400: Event is cancelled or ticket already used (checked in)
+    401: Unauthorized
+    404: Event or attendee not found
+
+refund_ticket:
+  POST /events/{event_id}/attendees/{attendee_id}/refund
+  parameters:
+    event_id (path, required): Event identifier
+    attendee_id (path, required): Attendee to refund
+    type (required): full|partial
+    amount_cents (required for partial): Refund amount in cents
+    reason (required): duplicate|event_change|customer_request|other
+    reason_details: Free-text explanation (required when reason is "other")
+    notify_attendee: boolean, default true
+  responses:
+    200: Returns refund_id, amount_refunded_cents, attendee_status (now "cancelled"), refund_processed_at
+    400: Already refunded or event hasn't been published
+    401: Unauthorized
+    404: Event or attendee not found
+    422: Partial refund amount exceeds original charge

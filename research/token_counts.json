@@ -1,0 +1,42 @@
+{
+  "bookclub_yaml": {
+    "filename": "api_docs/bookclub_yaml.yaml",
+    "chars": 2706,
+    "tokens": 704
+  },
+  "bookclub_openapi": {
+    "filename": "api_docs/bookclub_openapi.json",
+    "chars": 13476,
+    "tokens": 2588
+  },
+  "bookclub_don": {
+    "filename": "api_docs/bookclub_don.don",
+    "chars": 4887,
+    "tokens": 1301
+  },
+  "bookclub_markdown": {
+    "filename": "api_docs/bookclub_md.md",
+    "chars": 10755,
+    "tokens": 2926
+  },
+  "eventforge_yaml": {
+    "filename": "api_docs/eventforge_yaml.yaml",
+    "chars": 8475,
+    "tokens": 2007
+  },
+  "eventforge_openapi": {
+    "filename": "api_docs/eventforge_openapi.json",
+    "chars": 43982,
+    "tokens": 7534
+  },
+  "eventforge_don": {
+    "filename": "api_docs/eventforge_don.don",
+    "chars": 11697,
+    "tokens": 2994
+  },
+  "eventforge_markdown": {
+    "filename": "api_docs/eventforge_markdown.md",
+    "chars": 14532,
+    "tokens": 4091
+  }
+}

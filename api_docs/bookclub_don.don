@@ -1,0 +1,159 @@
+# BookClub API Documentation - DON Format
+# Documentation-Optimized Notation with Explicit Error Handling
+
+## Add Book to Club
+
+**Endpoint:** POST /clubs/{club_id}/books
+
+parameters:
+  club_id (str, path, required): Club identifier
+  title (str, required): Book title
+  author (str, required): Book author
+  isbn (str): ISBN-13 number (13 digits)
+  start_date (str, YYYY-MM-DD): When to start reading
+  chapters_per_week (int): Reading pace
+
+workflow[add_book]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Set headers: {'Authorization': f'Bearer {API_KEY}'}
+  
+  Request:
+    1. POST to {API_BASE_URL}/clubs/{club_id}/books
+    2. Send JSON body with title, author (required)
+    3. Handle response (ERROR-PRONE: check status_code)
+       - 201: Success, book added
+       - 401: Authentication failed
+       - 404: Club not found
+       - 422: Validation failed - check ISBN (13 digits) or date (YYYY-MM-DD)
+
+## Get Reading Schedule
+
+**Endpoint:** GET /clubs/{club_id}/reading-schedule
+
+parameters:
+  club_id (str, path, required): Club identifier
+  status (enum: upcoming|current|completed|all): Filter (default: current)
+  start_date (str, YYYY-MM-DD): Filter books starting on/after date
+
+workflow[get_schedule]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+  
+  Request:
+    1. GET to {API_BASE_URL}/clubs/{club_id}/reading-schedule
+    2. Add query parameters for filtering
+
+## Create Discussion
+
+**Endpoint:** POST /clubs/{club_id}/discussions
+
+parameters:
+  club_id (str, path, required): Club identifier
+  book_id (str, required): Book being discussed
+  title (str, required): Discussion topic
+  chapter_range (str): E.g., "1-5" or "all"
+  scheduled_for (str, ISO 8601): When to hold discussion
+
+workflow[create_discussion]:
+  Pre-requisites (ERROR-PRONE):
+    1. Verify book exists in club
+  
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires write access
+  
+  Request:
+    1. POST to {API_BASE_URL}/clubs/{club_id}/discussions
+    2. Body: {"book_id": "...", "title": "...", "chapter_range": "...", "scheduled_for": "..."}
+    3. Handle errors:
+       - 404: Club or book not found
+       - 422: Invalid chapter range or datetime
+
+## Update Reading Notes
+
+**Endpoint:** PUT /books/{book_id}/notes
+
+parameters:
+  book_id (str, path, required): Book identifier
+  content (str, required): Note content in Markdown
+  chapter (int): Chapter number
+  page (int): Page number
+  is_spoiler (bool): Mark as spoiler (default: false)
+
+workflow[update_notes]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires authentication
+  
+  Request:
+    1. PUT to {API_BASE_URL}/books/{book_id}/notes
+    2. Body: {"content": "...", "chapter": N, "page": N, "is_spoiler": false}
+    3. Handle errors:
+       - 404: Book not found
+       - 422: Invalid chapter/page (must be positive)
+
+## Get Reading History
+
+**Endpoint:** GET /members/{member_id}/reading-history
+
+parameters:
+  member_id (str, path, required): Member identifier
+  year (int): Filter by year
+  club_id (str): Filter by specific club
+  page (int, >=1): Page number (default: 1)
+  per_page (int, 1-100): Results per page (default: 25)
+
+workflow[get_history]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires authentication
+  
+  Request:
+    1. GET to {API_BASE_URL}/members/{member_id}/reading-history
+    2. Add query parameters: ?year=2024&club_id=xyz&page=1&per_page=25
+
+## Create Poll
+
+**Endpoint:** POST /clubs/{club_id}/polls
+
+parameters:
+  club_id (str, path, required): Club identifier
+  question (str, required): Poll question
+  options (array, required): Array of 2-10 book options
+    - Each: {book_title: str, author: str}
+  closes_at (str, ISO 8601): When poll closes
+
+workflow[create_poll]:
+  Pre-requisites (ERROR-PRONE):
+    1. Must be club admin (otherwise 401)
+    2. Options must have 2-10 items (otherwise 422)
+  
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires admin role
+  
+  Request:
+    1. POST to {API_BASE_URL}/clubs/{club_id}/polls
+    2. Body: {"question": "...", "options": [{...}], "closes_at": "..."}
+    3. Handle errors:
+       - 401: Unauthorized - not admin
+       - 422: Validation failed
+
+## Error Handling Pattern
+```python
+import requests
+
+headers = {'Authorization': f'Bearer {API_KEY}'}
+
+try:
+    response = requests.post(url, headers=headers, json=data)
+    
+    if response.status_code in [200, 201]:
+        result = response.json()
+    elif response.status_code == 401:
+        raise Exception('Authentication failed')
+    elif response.status_code == 404:
+        raise Exception('Resource not found')
+    elif response.status_code == 422:
+        raise Exception(f'Validation failed: {response.json()}')
+    else:
+        raise Exception(f'Unexpected status: {response.status_code}')
+        
+except requests.exceptions.RequestException as e:
+    raise Exception(f'Request failed: {str(e)}')

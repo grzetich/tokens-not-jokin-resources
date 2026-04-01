@@ -1,0 +1,316 @@
+# EventForge API Documentation - DON Format
+# Documentation-Optimized Notation with Explicit Error Handling
+
+base_url: https://api.eventforge.example.com/v2
+
+authentication:
+  api_requests: Bearer token in Authorization header
+  webhooks: HMAC-SHA256 of raw body using webhook secret
+    header: X-EventForge-Signature
+
+## Create Event
+
+**Endpoint:** POST /events
+
+parameters:
+  name (str, required): Event name
+  description (str): Event description, Markdown supported
+  category (str, required): conference|workshop|meetup|concert|sports
+  venue (object, required):
+    name (str): Venue name
+    address (object, required):
+      street (str): Street address
+      city (str, required): City
+      state (str): State/province
+      country (str, required): ISO 3166-1 alpha-2
+      postal_code (str): ZIP/postal code
+    capacity (int, required): Maximum attendees
+  starts_at (str, required): ISO 8601 datetime
+  ends_at (str, required): ISO 8601 datetime
+  timezone (str, required): IANA timezone
+  tags (array of str): Max 10 tags
+  metadata (object): Arbitrary key-value pairs
+headers:
+  Idempotency-Key (optional): Unique request identifier
+
+workflow[create_event]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Set headers: {'Authorization': f'Bearer {API_KEY}', 'Content-Type': 'application/json'}
+
+  Build nested venue object (ERROR-PRONE: validate nesting):
+    1. Create address dict with city and country (required)
+    2. Create venue dict with address and capacity (required)
+    3. Include venue in request body
+
+  Request:
+    1. POST to {BASE_URL}/events
+    2. Send JSON body with name, category, venue, starts_at, ends_at, timezone
+    3. Optionally include Idempotency-Key header
+    4. Handle response (ERROR-PRONE: check status_code)
+       - 201: Success, returns event_id, name, status="draft"
+       - 401: Authentication failed
+       - 409: Idempotency conflict
+       - 422: Validation failed
+
+## Add Ticket Tiers
+
+**Endpoint:** POST /events/{event_id}/ticket-tiers
+
+parameters:
+  event_id (str, path, required): Event identifier
+  tiers (array of objects, required):
+    name (str, required): Tier name
+    price_cents (int, required): Price in cents, 0 for free
+    currency (str, required): ISO 4217
+    quantity (int, required): Available tickets
+    sale_starts (str): ISO 8601
+    sale_ends (str): ISO 8601
+    pricing_rules (array of objects):
+      type (str, required): early_bird|group|promo_code
+      discount_percent (int): Required for early_bird, group (1-99)
+      min_quantity (int): Required for group
+      code (str): Required for promo_code
+      max_uses (int): For promo_code
+    custom_fields (array of objects):
+      label (str, required): Field label
+      type (str, required): text|email|phone|select|checkbox
+      required (bool): Default false
+      options (array of str): Required for select type
+
+workflow[add_ticket_tiers]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Build tier array (ERROR-PRONE: nested objects):
+    1. For each tier: create dict with name, price_cents, currency, quantity
+    2. If pricing_rules needed: build array of rule objects
+       - early_bird/group require discount_percent
+       - group requires min_quantity
+       - promo_code requires code
+    3. If custom_fields needed: build array of field objects
+       - select type requires options array
+    4. Wrap all tiers in {"tiers": [...]}
+
+  Request:
+    1. POST to {BASE_URL}/events/{event_id}/ticket-tiers
+    2. Handle response (ERROR-PRONE: check status_code)
+       - 201: Success, returns tier objects with tier_id
+       - 400: Event not in draft status
+       - 404: Event not found
+       - 422: Invalid pricing rules or custom fields
+
+## List Attendees
+
+**Endpoint:** GET /events/{event_id}/attendees
+
+parameters:
+  event_id (str, path, required): Event identifier
+  cursor (str, query): Pagination cursor from previous response
+  limit (int, query): 1-100, default 50
+  status (str, query): registered|checked_in|cancelled
+  tier_id (str, query): Filter by tier
+  sort (str, query): registered_at|name (default: registered_at)
+  order (str, query): asc|desc (default: desc)
+
+workflow[list_attendees]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Pagination (ERROR-PRONE: cursor-based, not page numbers):
+    1. First request: no cursor param
+    2. Use pagination.cursor from response for next page
+    3. Stop when pagination.has_more is false
+
+  Request:
+    1. GET to {BASE_URL}/events/{event_id}/attendees
+    2. Add query params: cursor, limit, status, tier_id, sort, order
+    3. Handle response (ERROR-PRONE: check status_code)
+       - 200: Returns {attendees: [...], pagination: {cursor, has_more, total_count}}
+       - 404: Event not found
+
+## Register Attendee
+
+**Endpoint:** POST /events/{event_id}/attendees
+
+parameters:
+  event_id (str, path, required): Event identifier
+  name (str, required): Full name
+  email (str, required): Email address
+  tier_id (str, required): Ticket tier ID
+  promo_code (str): Discount code
+  custom_fields (object): Map of field labels to values
+  notification_preferences (object):
+    email_updates (bool): Default true
+    sms_updates (bool): Default false
+    phone (str): Required if sms_updates is true
+headers:
+  Idempotency-Key (recommended): Prevent duplicates
+
+workflow[register_attendee]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Set headers with Bearer token
+    - Optionally add Idempotency-Key header
+
+  Build request body (ERROR-PRONE: conditional fields):
+    1. Include name, email, tier_id (required)
+    2. If promo_code: add to body
+    3. If custom_fields: add as dict mapping labels to values
+    4. If notification_preferences needed:
+       - If sms_updates is true, phone is REQUIRED
+
+  Request:
+    1. POST to {BASE_URL}/events/{event_id}/attendees
+    2. Handle response (ERROR-PRONE: check status_code)
+       - 201: Returns attendee_id, ticket_number, tier, amount_charged_cents
+       - 404: Event or tier not found
+       - 409: Duplicate registration
+       - 422: Custom fields don't match tier requirements
+
+## Configure Webhook
+
+**Endpoint:** POST /webhooks
+
+parameters:
+  url (str, required): HTTPS endpoint URL
+  events (array of str, required): event.published|attendee.registered|attendee.checked_in|ticket.refunded
+  secret (str): HMAC secret (auto-generated if omitted)
+  active (bool): Default true
+
+workflow[configure_webhook]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Request:
+    1. POST to {BASE_URL}/webhooks
+    2. Send JSON with url, events array, optional secret
+    3. Handle response (ERROR-PRONE: check status_code)
+       - 201: Returns webhook_id, url, events, secret (SAVE THIS - only shown once)
+       - 422: URL must be HTTPS, invalid event types
+
+## Verify Webhook Signature
+
+# Client-side verification, not an API call
+
+workflow[verify_webhook]:
+  Receive webhook (ERROR-PRONE: use try/except for entire flow):
+    1. Get raw request body as bytes (DO NOT parse JSON first)
+    2. Get X-EventForge-Signature header value
+    3. Compute: HMAC-SHA256(webhook_secret, raw_body_bytes)
+    4. Compare computed signature with received signature using constant-time comparison
+    5. Only then parse JSON body
+
+  Webhook payload structure:
+    event_type: The event type string
+    event_id: Related event ID
+    timestamp: ISO 8601
+    data: Varies by event_type:
+      event.published -> {event_id, name, starts_at, ticket_tiers_count}
+      attendee.registered -> {attendee_id, event_id, name, email, tier_name, ticket_number}
+      attendee.checked_in -> {attendee_id, event_id, checked_in_at}
+      ticket.refunded -> {attendee_id, event_id, refund_amount_cents, reason}
+
+## Get Event Analytics
+
+**Endpoint:** GET /events/{event_id}/analytics
+
+parameters:
+  event_id (str, path, required): Event identifier
+  metric (str, query, required): registrations|revenue|check_ins|page_views
+  period (str, query): hourly|daily|weekly (default: daily)
+  start_date (str, query): YYYY-MM-DD
+  end_date (str, query): YYYY-MM-DD
+
+workflow[get_event_analytics]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Request:
+    1. GET to {BASE_URL}/events/{event_id}/analytics
+    2. Add query params: metric (required), period, start_date, end_date
+    3. Handle response (ERROR-PRONE: check status_code)
+       - 200: Returns {metric, period, data_points: [{timestamp, value}], summary: {total, average, peak, peak_timestamp}}
+       - 404: Event not found
+       - 422: Invalid metric or date range
+
+## Update Event Status
+
+**Endpoint:** PATCH /events/{event_id}/status
+
+parameters:
+  event_id (str, path, required): Event identifier
+  status (str, required): Target status
+    Valid transitions: draft->published, draft->cancelled, published->cancelled
+  cancellation_reason (str): Required when status is "cancelled"
+
+workflow[update_event_status]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Request:
+    1. PATCH to {BASE_URL}/events/{event_id}/status
+    2. Send JSON with status (and cancellation_reason if cancelling)
+    3. Handle response (ERROR-PRONE: check status_code)
+       - 200: Returns event_id, status, updated_at, transition_details
+       - 400: Invalid transition (e.g., published->draft)
+       - 422: Missing cancellation_reason, or no tiers for publishing
+
+## Transfer Ticket
+
+**Endpoint:** POST /events/{event_id}/attendees/{attendee_id}/transfer
+
+parameters:
+  event_id (str, path, required): Event identifier
+  attendee_id (str, path, required): Current holder's ID
+  new_attendee (object, required):
+    name (str, required): New attendee name
+    email (str, required): New attendee email
+    notification_preferences (object):
+      email_updates (bool): Default true
+      sms_updates (bool): Default false
+      phone (str): Required if sms_updates is true
+  notify_original (bool): Default true
+
+workflow[transfer_ticket]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Build nested new_attendee object:
+    1. Include name, email (required)
+    2. Optionally add notification_preferences
+
+  Request:
+    1. POST to {BASE_URL}/events/{event_id}/attendees/{attendee_id}/transfer
+    2. Handle response (ERROR-PRONE: check status_code)
+       - 200: Returns new_attendee_id, new_ticket_number, original_attendee_notified
+       - 400: Event cancelled or ticket already checked in
+       - 404: Event or attendee not found
+
+## Refund Ticket
+
+**Endpoint:** POST /events/{event_id}/attendees/{attendee_id}/refund
+
+parameters:
+  event_id (str, path, required): Event identifier
+  attendee_id (str, path, required): Attendee ID
+  type (str, required): full|partial
+  amount_cents (int): Required for partial refund
+  reason (str, required): duplicate|event_change|customer_request|other
+  reason_details (str): Required when reason is "other"
+  notify_attendee (bool): Default true
+
+workflow[refund_ticket]:
+  Authentication (ERROR-PRONE: use try/except):
+    - Requires Bearer token
+
+  Build request body (ERROR-PRONE: conditional fields):
+    1. Include type and reason (required)
+    2. If type is "partial": amount_cents is REQUIRED
+    3. If reason is "other": reason_details is REQUIRED
+
+  Request:
+    1. POST to {BASE_URL}/events/{event_id}/attendees/{attendee_id}/refund
+    2. Handle response (ERROR-PRONE: check status_code)
+       - 200: Returns refund_id, amount_refunded_cents, attendee_status, refund_processed_at
+       - 400: Already refunded or event not published
+       - 404: Event or attendee not found
+       - 422: Partial amount exceeds charge, or missing reason_details

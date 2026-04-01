@@ -1,0 +1,70 @@
+{
+  "api": "BookClub",
+  "version": "1.0",
+  "tasks": [
+    {
+      "task_id": "add_book",
+      "complexity": "simple",
+      "prompt": "Add the book 'The Great Gatsby' by F. Scott Fitzgerald to the book club. Use club_id='literary-classics' and set start_date to next Monday.",
+      "verification": {
+        "check": "book_exists",
+        "title": "The Great Gatsby",
+        "author": "F. Scott Fitzgerald"
+      },
+      "cleanup": "delete_book"
+    },
+    {
+      "task_id": "get_schedule",
+      "complexity": "simple",
+      "prompt": "Get the current reading schedule for the book club (club_id='literary-classics'). Only show books with status 'current'.",
+      "verification": {
+        "check": "returns_list",
+        "min_items": 0
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "create_discussion",
+      "complexity": "medium",
+      "prompt": "Create a discussion for the book (book_id='gatsby-001') about chapters 1-3. Title it 'Opening chapters discussion' and schedule it for next Friday at 7 PM.",
+      "verification": {
+        "check": "discussion_exists",
+        "title": "Opening chapters discussion",
+        "book_id": "gatsby-001"
+      },
+      "cleanup": "delete_discussion"
+    },
+    {
+      "task_id": "add_reading_note",
+      "complexity": "medium",
+      "prompt": "Add a reading note to the book (book_id='gatsby-001'). The note content is 'Love the symbolism of the green light' for chapter 1, page 21. Mark it as not a spoiler.",
+      "verification": {
+        "check": "note_exists",
+        "book_id": "gatsby-001",
+        "content_contains": "green light"
+      },
+      "cleanup": "delete_note"
+    },
+    {
+      "task_id": "get_reading_history",
+      "complexity": "simple",
+      "prompt": "Get the reading history for member 'user-123'. Filter by year 2024 and show 10 results per page.",
+      "verification": {
+        "check": "returns_list",
+        "min_items": 0
+      },
+      "cleanup": null
+    },
+    {
+      "task_id": "create_poll",
+      "complexity": "complex",
+      "prompt": "Create a poll for the next book selection. Question: 'What should we read next?'. Options: 1) '1984' by George Orwell, 2) 'Pride and Prejudice' by Jane Austen, 3) 'To Kill a Mockingbird' by Harper Lee. Set it to close in 7 days.",
+      "verification": {
+        "check": "poll_exists",
+        "question": "What should we read next?",
+        "option_count": 3
+      },
+      "cleanup": "delete_poll"
+    }
+  ]
+}

@@ -1,0 +1,493 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "BookClub API",
+    "version": "1.0.0",
+    "description": "API for managing book clubs, reading schedules, and discussions"
+  },
+  "servers": [
+    {
+      "url": "https://api.bookclub.example.com/v1"
+    }
+  ],
+  "paths": {
+    "/clubs/{club_id}/books": {
+      "post": {
+        "summary": "Add book to club's reading list",
+        "operationId": "addBookToClub",
+        "parameters": [
+          {
+            "name": "club_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Unique identifier for the book club"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "author"],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": "Book title"
+                  },
+                  "author": {
+                    "type": "string",
+                    "description": "Book author"
+                  },
+                  "isbn": {
+                    "type": "string",
+                    "description": "ISBN-13 number"
+                  },
+                  "start_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "When to start reading (YYYY-MM-DD)"
+                  },
+                  "chapters_per_week": {
+                    "type": "integer",
+                    "description": "Reading pace"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Book added successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "book_id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["upcoming", "current", "completed"]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing API key"
+          },
+          "404": {
+            "description": "Club not found"
+          },
+          "422": {
+            "description": "Validation failed - invalid ISBN or date format"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/clubs/{club_id}/reading-schedule": {
+      "get": {
+        "summary": "Get club's reading schedule",
+        "operationId": "getReadingSchedule",
+        "parameters": [
+          {
+            "name": "club_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["upcoming", "current", "completed", "all"]
+            },
+            "description": "Filter by book status (default: current)"
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Filter books starting on or after this date"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reading schedule retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "book_id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "current_chapter": {
+                        "type": "integer"
+                      },
+                      "next_discussion": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Club not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/clubs/{club_id}/discussions": {
+      "post": {
+        "summary": "Create discussion thread",
+        "operationId": "createDiscussion",
+        "parameters": [
+          {
+            "name": "club_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["book_id", "title"],
+                "properties": {
+                  "book_id": {
+                    "type": "string",
+                    "description": "Book this discussion is about"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Discussion topic"
+                  },
+                  "chapter_range": {
+                    "type": "string",
+                    "description": "E.g., '1-5' or 'all'"
+                  },
+                  "scheduled_for": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When to hold the discussion"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Discussion created"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Club or book not found"
+          },
+          "422": {
+            "description": "Invalid chapter range or date"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/books/{book_id}/notes": {
+      "put": {
+        "summary": "Add or update reading notes",
+        "operationId": "updateNotes",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["content"],
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "description": "Note content in Markdown"
+                  },
+                  "chapter": {
+                    "type": "integer",
+                    "description": "Chapter number (optional)"
+                  },
+                  "page": {
+                    "type": "integer",
+                    "description": "Page number (optional)"
+                  },
+                  "is_spoiler": {
+                    "type": "boolean",
+                    "description": "Mark as spoiler (default: false)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Note updated"
+          },
+          "201": {
+            "description": "Note created"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Book not found"
+          },
+          "422": {
+            "description": "Invalid chapter or page number"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/members/{member_id}/reading-history": {
+      "get": {
+        "summary": "Get member's reading history",
+        "operationId": "getReadingHistory",
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Filter by year (e.g., 2024)"
+          },
+          {
+            "name": "club_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by specific club"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reading history retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "books": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "book_id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "completed_date": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "club_name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "total_count": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Member not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/clubs/{club_id}/polls": {
+      "post": {
+        "summary": "Create poll for next book selection",
+        "operationId": "createPoll",
+        "parameters": [
+          {
+            "name": "club_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["question", "options"],
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "description": "Poll question"
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "book_title": {
+                          "type": "string"
+                        },
+                        "author": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "minItems": 2,
+                    "maxItems": 10
+                  },
+                  "closes_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When poll closes"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Poll created"
+          },
+          "401": {
+            "description": "Unauthorized - must be club admin"
+          },
+          "422": {
+            "description": "Invalid poll data - need 2-10 options"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Use your API key as Bearer token"
+      }
+    }
+  }
+}
